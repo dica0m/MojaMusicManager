@@ -1,0 +1,11 @@
+# Dipendenze Python di Moja Music Manager
+# Installazione: python -m pip install -r requirements.txt
+
+# Richieste HTTP per la ricerca e il download delle copertine tramite iTunes API
+requests
+
+# Lettura e modifica dei metadati ID3 dei file MP3
+mutagen
+
+# Download dei brani da YouTube (utilizzato da download.py)
+yt-dlp

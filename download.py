@@ -1,0 +1,347 @@
+```python
+#!/usr/bin/env python3
+
+import argparse
+import re
+from pathlib import Path
+
+import yt_dlp
+from mutagen.mp3 import MP3
+from mutagen.id3 import ID3, TIT2, TPE1, ID3NoHeaderError
+
+
+BASE_DIR = Path(__file__).resolve().parent
+LIST_FILE = BASE_DIR / "list.txt"
+
+
+# --------------------------------------------------
+# UTILITÀ
+# --------------------------------------------------
+
+def artist_list(author):
+    """Divide gli artisti usando una o più backslash."""
+    return [
+        artist.strip()
+        for artist in re.split(r"\\+", author)
+        if artist.strip()
+    ]
+
+
+def safe_filename(name):
+    """Rimuove i caratteri non validi dai nomi dei file."""
+    name = re.sub(r'[\\/:*?"<>|]', "_", name)
+    name = name.strip().rstrip(".")
+    name = re.sub(r"\.mp3$", "", name, flags=re.IGNORECASE)
+    return name or "audio"
+
+
+def clean_and_tag_mp3(file_path, title, author):
+    """Rimuove i tag precedenti e conserva solo titolo e artista."""
+
+    try:
+        audio = ID3(file_path)
+    except ID3NoHeaderError:
+        audio = ID3()
+
+    audio.clear()
+
+    artists = artist_list(author)
+
+    audio.add(
+        TIT2(encoding=3, text=title)
+    )
+
+    audio.add(
+        TPE1(encoding=3, text=artists)
+    )
+
+    audio.save(file_path, v2_version=3)
+
+    print("MP3 tags updated.")
+    print("Preserved: title and artist.")
+
+
+# --------------------------------------------------
+# DOWNLOAD
+# --------------------------------------------------
+
+def download_track(search, file_name, title, author, output_dir):
+
+    file_name = safe_filename(file_name)
+    output_file = output_dir / f"{file_name}.mp3"
+    archive_file = output_dir / "archive.txt"
+
+    options = {
+        "format": "bestaudio/best",
+        "outtmpl": str(output_dir / f"{file_name}.%(ext)s"),
+        "noplaylist": True,
+        "quiet": False,
+        "no_warnings": False,
+
+        "download_archive": str(archive_file),
+
+        "postprocessors": [
+            {
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": "mp3",
+                "preferredquality": "192",
+            }
+        ],
+    }
+
+    print(f"\nSearch: {search}")
+    print(f"File: {file_name}.mp3")
+
+    try:
+        with yt_dlp.YoutubeDL(options) as ydl:
+            ydl.download([f"ytsearch1:{search}"])
+
+        if not output_file.exists():
+            print("Download failed or video already exists in the archive.")
+            return False
+
+        clean_and_tag_mp3(
+            output_file,
+            title,
+            author
+        )
+
+        print(f"Download completed: {output_file}")
+        return True
+
+    except Exception as error:
+        print(f"Download error: {error}")
+        return False
+
+
+# --------------------------------------------------
+# MULTIPLE DOWNLOADS
+# --------------------------------------------------
+
+def parse_line(line):
+
+    pattern = (
+        r'sreach\s*=\s*"([^"]*)"\s*;\s*'
+        r'file\s*=\s*"([^"]*)"\s*;\s*'
+        r'title\s*=\s*"([^"]*)"\s*;\s*'
+        r'author\s*=\s*"([^"]*)"'
+    )
+
+    match = re.search(pattern, line)
+
+    if not match:
+        return None
+
+    return match.groups()
+
+
+def run_list(output_dir):
+
+    if not LIST_FILE.exists():
+        print(f"list.txt not found: {LIST_FILE}")
+        return
+
+    with open(LIST_FILE, "r", encoding="utf-8") as file:
+        lines = file.readlines()
+
+    tracks = []
+
+    for line in lines:
+        line = line.strip()
+
+        if not line or line.startswith("#"):
+            continue
+
+        track = parse_line(line)
+
+        if track:
+            tracks.append(track)
+        else:
+            print(f"Invalid line ignored: {line}")
+
+    if not tracks:
+        print("No valid tracks found in list.txt.")
+        return
+
+    print(f"\nTracks found: {len(tracks)}")
+
+    completed = 0
+
+    for index, track in enumerate(tracks, start=1):
+
+        search, file_name, title, author = track
+
+        print("\n" + "=" * 50)
+        print(f"TRACK {index}/{len(tracks)}")
+        print("=" * 50)
+
+        if download_track(
+            search,
+            file_name,
+            title,
+            author,
+            output_dir
+        ):
+            completed += 1
+
+    print("\n" + "=" * 50)
+    print("BATCH DOWNLOAD COMPLETED")
+    print(f"Completed: {completed}/{len(tracks)}")
+    print("=" * 50)
+
+
+# --------------------------------------------------
+# SINGLE DOWNLOAD
+# --------------------------------------------------
+
+def run_single(output_dir):
+
+    print("\n=== SINGLE TRACK DOWNLOAD ===\n")
+
+    search = input("What would you like to search for on YouTube? ").strip()
+
+    if not search:
+        print("Search query cannot be empty.")
+        return
+
+    file_name = input("MP3 file name: ").strip()
+
+    if not file_name:
+        print("Invalid file name.")
+        return
+
+    title = input("Track title: ").strip()
+
+    if not title:
+        print("Invalid title.")
+        return
+
+    author = input("Artist(s) (separated by \\): ").strip()
+
+    if not author:
+        print("Invalid artist name.")
+        return
+
+    download_track(
+        search,
+        file_name,
+        title,
+        author,
+        output_dir
+    )
+
+
+# --------------------------------------------------
+# ARCHIVE.TXT MANAGEMENT
+# --------------------------------------------------
+
+def manage_archive(output_dir, original_archive):
+
+    archive_file = output_dir / "archive.txt"
+
+    print("\n" + "=" * 45)
+    print("ARCHIVE.TXT MANAGEMENT")
+    print("=" * 45)
+
+    print("1) Keep changes made during this session")
+    print("2) Restore the original archive")
+    print("3) Delete archive.txt")
+
+    while True:
+
+        choice = input("\nSelection [1/2/3]: ").strip()
+
+        if choice == "1":
+
+            print("Updated archive preserved.")
+            break
+
+        elif choice == "2":
+
+            if original_archive is None:
+
+                if archive_file.exists():
+                    archive_file.unlink()
+
+                print("Archive restored to its original state: not present.")
+
+            else:
+
+                archive_file.write_bytes(original_archive)
+
+                print("Original archive restored.")
+
+            break
+
+        elif choice == "3":
+
+            if archive_file.exists():
+                archive_file.unlink()
+                print("archive.txt deleted.")
+            else:
+                print("archive.txt does not exist.")
+
+            break
+
+        else:
+            print("Invalid selection. Enter 1, 2 or 3.")
+
+
+# --------------------------------------------------
+# MAIN
+# --------------------------------------------------
+
+def main():
+
+    parser = argparse.ArgumentParser(
+        description="Moja Music Downloader"
+    )
+
+    parser.add_argument(
+        "destination",
+        help="Folder where MP3 files will be saved"
+    )
+
+    parser.add_argument(
+        "--single",
+        action="store_true",
+        help="Start a single track download"
+    )
+
+    args = parser.parse_args()
+
+    output_dir = Path(args.destination).expanduser().resolve()
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    archive_file = output_dir / "archive.txt"
+
+    # Salva una copia dell'archivio prima del download.
+    original_archive = (
+        archive_file.read_bytes()
+        if archive_file.exists()
+        else None
+    )
+
+    print("\n===================================")
+    print("       MOJA MUSIC DOWNLOADER")
+    print("===================================")
+
+    print(f"Destination: {output_dir}")
+
+    if args.single:
+        run_single(output_dir)
+    else:
+        run_list(output_dir)
+
+    manage_archive(output_dir, original_archive)
+
+
+if __name__ == "__main__":
+
+    try:
+        main()
+
+    except KeyboardInterrupt:
+        print("\n\nOperation interrupted by user.")
+```

@@ -1,0 +1,18 @@
+# ==================================================
+# MOJA MUSIC DOWNLOADER - LISTA DOWNLOAD
+# ==================================================
+
+# FORMATO:
+# sreach = ricerca da effettuare su YouTube
+# file   = nome del file MP3 (senza .mp3)
+# title  = titolo del brano nei tag ID3
+# author = artista/i nei tag ID3
+#
+# Per più artisti usare \ oppure \\
+
+# ==================================================
+# BRANI DA SCARICARE
+# ==================================================
+
+# Esempio: sostituisci i campi vuoti con i tuoi dati
+sreach=""; file=""; title=""; author=""
